@@ -36,6 +36,25 @@ you could use the query `C(H)"Fe"(OH)`. Names that are not a single letter follo
 ### Adding wildcards / placeholders
 Use the `?` wildcard to match multiple sub-molecules. For instance, `H?H` matches both the `H-O-H` and `H-N-H` molecules (and any other molecule where two `H` atoms are connected by a single bridge atom).
 
+### Adding conditions to an atom
+Square brackets describe a single atom using one or more conditions:
+
+| Syntax           | Meaning                                                                       |
+|------------------|-------------------------------------------------------------------------------|
+| `[N,O]`          | N or O                                                                        |
+| `[!H]`           | Anything except H                                                             |
+| `[type=1]`       | Particle type with the numeric ID 1. This also works for types without a name |
+| `[bonds=2]`      | Any atom with exactly 2 bonds                                                 |
+| `[O;bonds=2]`    | O with exactly 2 bonds                                                        |
+| `[N,O;bonds<=3]` | N or O, with at most 3 bonds                                                  |
+
+- `!` (not) is applied first, then `,` (or), then `;` (and). To exclude several types use `[!N;!O]`.
+- `type` and `bonds` can be compared using `=`, `!=`, `<`, `<=`, `>`, and `>=`.
+- `bonds` counts all bonds of the atom in the structure, not only those in the query. For example, `HOH` also matches part of
+  an H<sub>3</sub>O<sup>+</sup> ion, while `H[O;bonds=2]H` only matches water.
+- Atom types named `type` or `bonds` need to be enclosed in quotes.
+- Ring tags (see below) are placed after the bracket: `[N;bonds=3]1CCCC1`.
+
 ### Creating additional bonds
 This syntax can be limiting, so you might need to manually add bonds to your string. To select this group of atoms:
 ```

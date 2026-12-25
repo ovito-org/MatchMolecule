@@ -1,7 +1,7 @@
 #### Match Molecule ####
 # Match parts of molecules using SMILES like query strings.
 
-import re
+import operator
 
 import networkx as nx
 import numpy as np
@@ -9,92 +9,22 @@ from ovito.data import DataCollection
 from ovito.pipeline import ModifierInterface
 from traits.api import Bool, Str
 
-TOKEN_PATTERN = re.compile(
-    r"""
-    (?P<space>\s+)
-    | "(?P<double_quoted>[^"]*)"
-    | '(?P<single_quoted>[^']*)'
-    | (?P<atom>[A-Za-z][a-z]*)
-    | (?P<wildcard>\?)
-    | (?P<tag>[0-9])
-    | (?P<open>\()
-    | (?P<close>\))
-    """,
-    re.VERBOSE,
-)
+from .query import parse_query
+
+OPERATORS = {
+    "=": operator.eq,
+    "!=": operator.ne,
+    "<": operator.lt,
+    "<=": operator.le,
+    ">": operator.gt,
+    ">=": operator.ge,
+}
 
 
 class MatchMolecule(ModifierInterface):
     query = Str("", label="Query", ovito_invalidate_cache=False)
     selectParticles = Bool(True, label="Select particles", ovito_invalidate_cache=False)
     selectBonds = Bool(True, label="Select bonds", ovito_invalidate_cache=False)
-
-    @staticmethod
-    def tokenizer(query):
-        """Yield (kind, value, position) for each token in the query string."""
-        pos = 0
-        while pos < len(query):
-            token = TOKEN_PATTERN.match(query, pos)
-            if token is None:
-                raise ValueError(
-                    f"Invalid query: unexpected character {query[pos]!r} at "
-                    f"position {pos + 1}."
-                )
-            kind = token.lastgroup
-            if kind in ("double_quoted", "single_quoted"):
-                kind = "atom"
-            if kind != "space":
-                yield kind, token[token.lastgroup], pos + 1
-            pos = token.end()
-
-    @classmethod
-    def parseQuery(cls, query):
-        """Convert the query string to a graph. Wildcard nodes have the tag None."""
-        G = nx.Graph()
-        current = None  # atom the next atom, branch, or ring tag is attached to
-        branches = []  # (atom to return to, position) of each open parenthesis
-        rings = {}  # ring tag -> (atom, position) of each ring still open
-        previous = None
-        for kind, value, pos in cls.tokenizer(query):
-            if kind in ("atom", "wildcard"):
-                node = len(G)
-                G.add_node(node, tag=value if kind == "atom" else None)
-                if current is not None:
-                    G.add_edge(current, node)
-                current = node
-            elif kind == "close":
-                if not branches:
-                    raise ValueError(f"Invalid query: unmatched ')' at position {pos}.")
-                if previous == "open":
-                    raise ValueError(f"Invalid query: empty branch at position {pos}.")
-                current, _ = branches.pop()
-            elif current is None:
-                raise ValueError(
-                    f"Invalid query: {value!r} at position {pos} must follow an atom."
-                )
-            elif kind == "open":
-                branches.append((current, pos))
-            elif value in rings:
-                other, _ = rings.pop(value)
-                if other == current or G.has_edge(other, current):
-                    raise ValueError(
-                        f"Invalid query: ring tag {value} at position {pos} links an "
-                        "atom to itself or to an atom it is already bonded to."
-                    )
-                G.add_edge(other, current)
-            else:
-                rings[value] = (current, pos)
-            previous = kind
-        if branches:
-            raise ValueError(
-                f"Invalid query: '(' at position {branches[-1][1]} is never closed."
-            )
-        if rings:
-            tag, (_, pos) = next(iter(rings.items()))
-            raise ValueError(
-                f"Invalid query: ring tag {tag} at position {pos} has no partner."
-            )
-        return G
 
     @staticmethod
     def parseStructure(data, data_cache, frame):
@@ -116,12 +46,14 @@ class MatchMolecule(ModifierInterface):
             G = nx.Graph()
             # Add all particles, so that particles without bonds can be matched too.
             G.add_nodes_from(
-                (i, {"tag": names[type_id]})
+                (i, {"name": names[type_id], "type": type_id, "bonds": 0})
                 for i, type_id in enumerate(particle_types[...].tolist())
             )
             if data.particles.bonds is not None:
                 topology = data.particles.bonds.topology[...].tolist()
                 for i, (a, b) in enumerate(topology):
+                    G.nodes[a]["bonds"] += 1
+                    G.nodes[b]["bonds"] += 1
                     # Periodic systems can have several bonds between two particles.
                     if G.has_edge(a, b):
                         G.edges[a, b]["bonds"].append(i)
@@ -134,10 +66,13 @@ class MatchMolecule(ModifierInterface):
 
     @staticmethod
     def node_matcher(structure_node, query_node):
-        return query_node["tag"] is None or structure_node["tag"] == query_node["tag"]
+        return all(
+            any(OPERATORS[c.operator](structure_node[c.property], c.value) for c in g)
+            for g in query_node["groups"]
+        )
 
     @classmethod
-    def getMatches(cls, moleculeG, queryG, query, data_cache, frame):
+    def getMatches(cls, moleculeG, parsed_query, query, data_cache, frame):
         """Return the matched particle indices, bond indices, and number of matches.
 
         Mappings of the query onto the same group of particles count as one match.
@@ -145,6 +80,9 @@ class MatchMolecule(ModifierInterface):
         cache_key = f"matches_{frame}"
         cached = data_cache.attributes.get(cache_key)
         if cached is None or cached[0] != query:
+            queryG = nx.Graph(parsed_query.bonds)
+            for i, atom in enumerate(parsed_query.atoms):
+                queryG.add_node(i, groups=atom.groups)
             matcher = nx.algorithms.isomorphism.GraphMatcher(
                 moleculeG, queryG, node_match=cls.node_matcher
             )
@@ -168,16 +106,16 @@ class MatchMolecule(ModifierInterface):
         query = self.query.strip()
         if not query:
             return
-        queryG = self.parseQuery(query)
+        parsed_query = parse_query(query)
         has_bonds = data.particles.bonds is not None
-        if queryG.number_of_edges() > 0 and not has_bonds:
+        if parsed_query.bonds and not has_bonds:
             raise RuntimeError(
                 "Match Molecule requires bonds. Use the Create Bonds modifier to "
                 "generate them."
             )
         moleculeG = yield from self.parseStructure(data, data_cache, frame)
         particles, bonds, match_count = self.getMatches(
-            moleculeG, queryG, query, data_cache, frame
+            moleculeG, parsed_query, query, data_cache, frame
         )
         data.attributes["MatchMolecule.Match.Count"] = match_count
 

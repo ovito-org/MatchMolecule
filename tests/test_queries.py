@@ -4,6 +4,7 @@ from ovito.data import DataCollection, ParticleType
 from ovito.pipeline import Pipeline, StaticSource
 
 from MatchMolecule import MatchMolecule
+from MatchMolecule.query import parse_query
 
 WATER = (["H", "O", "H", "C"], [(0, 1), (1, 2)])  # plus an unbonded C
 TRIANGLE = [(0, 1), (1, 2), (2, 0)]
@@ -97,11 +98,24 @@ def test_parallel_bonds():
         ("H1O1", "links an atom"),
         ("H-O", "unexpected character"),
         ('H"O', "unexpected character"),
+        ("[]", "expected an atom name or property at position 2"),
+        ("[N,]", "expected an atom name or property at position 4"),
+        ("[!?]", "expected an atom name or property at position 3"),
+        ("[!!H]", "expected an atom name or property at position 3"),
+        ("H[O;bonds=2", "at position 2 is never closed"),
+        ("[O;foo=2]", "unknown property 'foo' at position 4"),
+        ("[bonds]", "expected a comparison after 'bonds'"),
+        ("[bonds=]", "expected a number at position 8"),
+        ("[bonds=H]", "expected a number at position 8"),
+        ("[bonds=-1]", "unexpected character '-' at position 8"),
+        ("[N O]", "expected ',', ';', or ']' at position 4"),
+        ("[[N]]", "unexpected character"),
+        ("N]", "unexpected character"),
     ],
 )
 def test_invalid_query(query, message):
     with pytest.raises(ValueError, match=message):
-        MatchMolecule.parseQuery(query)
+        parse_query(query)
 
 
 def test_missing_bonds():
@@ -130,3 +144,65 @@ def test_undefined_particle_type():
 def test_match_count(types, bonds, query, expected):
     result = compute(make_data(types, bonds), query)
     assert result.attributes["MatchMolecule.Match.Count"] == expected
+
+
+# Water (0-2), H3O+ (3-6), and H-N-C (7-9)
+MIXED = (
+    ["H", "O", "H", "O", "H", "H", "H", "H", "N", "C"],
+    [(0, 1), (1, 2), (3, 4), (3, 5), (3, 6), (7, 8), (8, 9)],
+)
+
+
+@pytest.mark.parametrize(
+    "query, expected",
+    [
+        ("H[O;bonds=2]H", [0, 1, 2]),
+        ("H[O;!bonds=2]H", [3, 4, 5, 6]),
+        ("[N,O]", [1, 3, 8]),
+        ("[!H]", [1, 3, 8, 9]),
+        ("[!H;!O]", [8, 9]),
+        ("[!H,!O]", list(range(10))),
+        ("[N,O;bonds<=2]", [1, 8]),
+        ("[O,bonds=2]", [1, 3, 8]),
+        ("[bonds>2]", [3]),
+        ("[bonds>=2]", [1, 3, 8]),
+        ("[bonds<2]", [0, 2, 4, 5, 6, 7, 9]),
+        ("[!H;bonds!=2]", [3, 9]),
+        ("[?;bonds=3]", [3]),
+        ("[?]", list(range(10))),
+        ("[type=1]", [9]),  # types are numbered alphabetically
+        ("[type=1,type=3]", [8, 9]),
+        ("[type=99]", []),
+        ("H[ 'N' , O ; bonds = 2 ]C", [7, 8, 9]),
+    ],
+)
+def test_bracket_atoms(query, expected):
+    assert match(make_data(*MIXED), query)[0] == expected
+
+
+def test_bracket_atom_with_ring_tag_and_branch():
+    data = make_data(["C"] * 6, TWO_TRIANGLES)
+    assert match(data, "[C;bonds=3]1CC1")[0] == [0, 1, 2, 3, 4, 5]
+    assert match(data, "[C;bonds=3]([C;bonds=3])C") == (
+        [0, 1, 2, 3, 4, 5],
+        [1, 2, 3, 4, 6],
+    )
+
+
+def test_quoted_names_in_brackets():
+    data = make_data(["C5'", "a]b", "bonds"], [(0, 1), (1, 2)])
+    assert match(data, "[\"C5'\",'a]b']")[0] == [0, 1]
+    assert match(data, "['bonds']")[0] == [2]
+
+
+def test_bonds_property_counts_parallel_bonds():
+    data = make_data(["C", "O"], [(0, 1), (1, 0)])
+    assert match(data, "[C;bonds=2]") == ([0], [])
+
+
+def test_unnamed_types_by_id():
+    data = make_data(["H", "O", "H"], [(0, 1), (1, 2)])
+    types = data.particles_.particle_types_
+    for i in range(len(types.types)):
+        types.make_mutable(types.types[i]).name = ""
+    assert match(data, "[type=2][type=1]")[0] == [0, 1, 2]
