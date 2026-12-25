@@ -31,7 +31,7 @@ To select this group of atoms:
       |
       H
 ```
-you could use the query `C(H)"Fe"(OH)`. Multi-letter chemical elements need to be enclosed in single `'` or double quotes `"`. An equivalent formulation would be `C(H)"Fe"OH`.
+you could use the query `C(H)"Fe"(OH)`. Names that are not a single letter followed by lowercase letters, such as `"C5'"` or `"1"`, must be enclosed in single `'` or double quotes `"`. Quotes are optional for chemical elements like `Fe`. An equivalent formulation would be `C(H)"Fe"OH`.
 
 ### Adding wildcards / placeholders
 Use the `?` wildcard to match multiple sub-molecules. For instance, `H?H` matches both the `H-O-H` and `H-N-H` molecules (and any other molecule where two `H` atoms are connected by a single bridge atom).
@@ -61,14 +61,14 @@ where one ring closing bond is missing. Numerical tags can be used to include th
    \     /
     C - C
 ```
-All atoms tagged with the same number will be linked, here `N1` and `C1` both having numerical tag `1`.
+The two atoms tagged with the same number will be linked, here `N1` and `C1` both having numerical tag `1`. Tags are single digits. As in SMILES, a tag can be reused once its ring is closed, e.g. `C1CC1C1CC1`.
 
 ### Application selecting O-C-O
 To select all O-C-O groups in this molecule:
 ![oco_example_1](examples/Example_01_01.png)
 the following query string `OCO` can be used:
 ![oco_example_2](examples/Example_01_02.png)
-This example can be found in *examples/Example_01.ovito* and *examples/Example_01.py*.
+This example can be found in *examples/MatchMolecule_01.ovito* and *examples/MatchMolecule_01.py*.
 
 ### Application selecting rings and bridge atoms
 To select all 5 rings containing 4 C and 1 N atom from this structure:
@@ -88,7 +88,7 @@ C
 The query string `CN(C)C` can be used. The resulting selection is shown here:
 ![ring_example_3](examples/Example_02_02.png)
 
-These two examples can be found in *examples/Example_02.ovito*, *examples/Example_02.py*, *examples/Example_03.ovito*, and *examples/Example_03.py*.
+These two examples can be found in *examples/MatchMolecule_02.ovito*, *examples/MatchMolecule_02.py*, *examples/MatchMolecule_03.ovito*, and *examples/MatchMolecule_03.py*.
 
 ## Parameters 
 
