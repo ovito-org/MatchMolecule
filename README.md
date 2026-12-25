@@ -99,6 +99,14 @@ These two examples can be found in *examples/MatchMolecule_02.ovito*, *examples/
 | **Select bonds**     | `selectBonds`     | Create a selection for the bonds defined by the query string.     | `True`        |
 
 
+## Output attributes
+
+| Attribute                                 | Description                                                                                         |
+|-------------------------------------------|-----------------------------------------------------------------------------------------------------|
+| `MatchMolecule.Match.Count`               | Number of matches. A group of atoms counts once, even if a symmetric query fits it in several ways. |
+| `MatchMolecule.Particles.Selection.Count` | Number of selected particles. Only available if **Select particles** is enabled.                    |
+| `MatchMolecule.Bonds.Selection.Count`     | Number of selected bonds. Only available if **Select bonds** is enabled.                            |
+
 ## Installation
 - OVITO Pro [integrated Python interpreter](https://docs.ovito.org/python/introduction/installation.html#ovito-pro-integrated-interpreter):
   ```

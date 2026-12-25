@@ -138,7 +138,10 @@ class MatchMolecule(ModifierInterface):
 
     @classmethod
     def getMatches(cls, moleculeG, queryG, query, data_cache, frame):
-        """Return the indices of all particles and bonds matched by the query."""
+        """Return the matched particle indices, bond indices, and number of matches.
+
+        Mappings of the query onto the same group of particles count as one match.
+        """
         cache_key = f"matches_{frame}"
         cached = data_cache.attributes.get(cache_key)
         if cached is None or cached[0] != query:
@@ -147,15 +150,17 @@ class MatchMolecule(ModifierInterface):
             )
             particles = set()
             bonds = set()
+            groups = set()
             for match in matcher.subgraph_monomorphisms_iter():
                 particles.update(match)
+                groups.add(tuple(sorted(match)))
                 particle_of = {q: p for p, q in match.items()}
                 for a, b in queryG.edges:
                     edge = moleculeG.edges[particle_of[a], particle_of[b]]
                     bonds.update(edge["bonds"])
-            cached = (query, sorted(particles), sorted(bonds))
+            cached = (query, sorted(particles), sorted(bonds), len(groups))
             data_cache.attributes[cache_key] = cached
-        return cached[1], cached[2]
+        return cached[1:]
 
     def modify(
         self, data: DataCollection, frame: int, data_cache: DataCollection, **kwargs
@@ -171,7 +176,10 @@ class MatchMolecule(ModifierInterface):
                 "generate them."
             )
         moleculeG = yield from self.parseStructure(data, data_cache, frame)
-        particles, bonds = self.getMatches(moleculeG, queryG, query, data_cache, frame)
+        particles, bonds, match_count = self.getMatches(
+            moleculeG, queryG, query, data_cache, frame
+        )
+        data.attributes["MatchMolecule.Match.Count"] = match_count
 
         if self.selectParticles:
             selection = data.particles_.create_property("Selection")

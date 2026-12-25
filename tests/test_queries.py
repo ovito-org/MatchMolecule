@@ -29,10 +29,14 @@ def make_data(types, bonds, selection=None):
     return data
 
 
-def match(data, query):
+def compute(data, query):
     pipeline = Pipeline(source=StaticSource(data=data))
     pipeline.modifiers.append(MatchMolecule(query=query))
-    result = pipeline.compute()
+    return pipeline.compute()
+
+
+def match(data, query):
+    result = compute(data, query)
     particles = np.flatnonzero(result.particles.selection).tolist()
     bonds = []
     if result.particles.bonds is not None:
@@ -110,3 +114,19 @@ def test_undefined_particle_type():
     data.particles_.particle_types_[3] = 99
     with pytest.raises(RuntimeError, match="Particle 3 has the numeric type ID 99"):
         match(data, "HOH")
+
+
+@pytest.mark.parametrize(
+    "types, bonds, query, expected",
+    [
+        (*WATER, "HOH", 1),  # symmetric query
+        (*WATER, "HO", 2),  # overlapping matches
+        (*WATER, "H", 2),
+        (*WATER, "NN", 0),
+        (["C"] * 3, TRIANGLE, "C1CC1", 1),
+        (["C"] * 6, TWO_TRIANGLES, "C1CC1", 2),
+    ],
+)
+def test_match_count(types, bonds, query, expected):
+    result = compute(make_data(types, bonds), query)
+    assert result.attributes["MatchMolecule.Match.Count"] == expected
