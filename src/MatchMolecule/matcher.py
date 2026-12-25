@@ -56,9 +56,10 @@ def _search_order(neighbors, num_candidates):
 def find_matches(query, types, type_names, topology):
     """Find all matches of the query.
 
-    Generator that yields its progress and returns the matched particle indices, the
-    matched bond indices, and the number of matches. Mappings of the query onto the
-    same group of particles count as one match.
+    Generator that yields its progress and returns the selected particle indices, the
+    selected bond indices, and the number of matches. If the query marks atoms with
+    "select", only these atoms and the query bonds between them are selected. Mappings
+    of the query onto the same group of particles count as one match.
     """
     num_particles = len(types)
     topology = np.asarray(topology, dtype=np.int64).reshape(-1, 2)
@@ -101,8 +102,12 @@ def find_matches(query, types, type_names, topology):
         lower_bound.append(last_equivalent.get(key))
         last_equivalent[key] = k
 
-    matched_particles = set()
-    matched_pairs = set()
+    # Without any marked atoms, the complete match is selected.
+    select_all = not any(atom.select for atom in query.atoms)
+    selected = [k for k, i in enumerate(order) if select_all or query.atoms[i].select]
+    selected_bonds = [(k, j) for k in selected for j in previous[k] if j in selected]
+    selected_particles = set()
+    selected_pairs = set()
     groups = set()
 
     roots = np.flatnonzero(masks[order[0]]).tolist()
@@ -135,21 +140,21 @@ def find_matches(query, types, type_names, topology):
                     iter(neighbor_list[offsets[parent] : offsets[parent + 1]])
                 )
                 break
-            matched_particles.update(match)
             groups.add(tuple(sorted(match)))
-            for i, js in enumerate(previous):
-                for j in js:
-                    matched_pairs.add(match[i] * num_particles + match[j])
+            selected_particles.update(match[i] for i in selected)
+            selected_pairs.update(
+                match[i] * num_particles + match[j] for i, j in selected_bonds
+            )
         else:
             stack.pop()
             if stack:
                 used.discard(match[k - 1])
 
-    matched_pairs = np.fromiter(matched_pairs, dtype=np.int64)
+    selected_pairs = np.fromiter(selected_pairs, dtype=np.int64)
     a, b = topology.T
     bonds = np.flatnonzero(
-        np.isin(a * num_particles + b, matched_pairs)
-        | np.isin(b * num_particles + a, matched_pairs)
+        np.isin(a * num_particles + b, selected_pairs)
+        | np.isin(b * num_particles + a, selected_pairs)
     )
-    particles = np.array(sorted(matched_particles), dtype=np.int64)
+    particles = np.array(sorted(selected_particles), dtype=np.int64)
     return particles, bonds, len(groups)

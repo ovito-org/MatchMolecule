@@ -37,6 +37,8 @@ BRACKET_PATTERN = re.compile(
 
 PROPERTIES = ("type", "bonds")
 
+SELECT = "select"
+
 NEGATED = {"=": "!=", "!=": "=", "<": ">=", ">=": "<", ">": "<=", "<=": ">"}
 
 
@@ -54,6 +56,7 @@ class QueryAtom:
     """Atom that has to fulfill at least one condition from each group."""
 
     groups: tuple = ()
+    select: bool = False
 
 
 @dataclass(frozen=True)
@@ -90,6 +93,11 @@ def _parse_condition(tokens):
         raise ValueError(
             f"Invalid query: expected an atom name or property at position {pos}, "
             f"found {value!r}."
+        )
+    if kind == "name" and value == SELECT:
+        raise ValueError(
+            f"Invalid query: {SELECT!r} at position {pos} cannot be combined with '!', "
+            "',', or a comparison. Separate it from other conditions using ';'."
         )
     if kind == "name" and (value in PROPERTIES or tokens[0][0] == "operator"):
         if value not in PROPERTIES:
@@ -130,11 +138,20 @@ def _parse_bracket(query, start):
         pos = end
 
     groups = []
+    select = False
     separator = "and"
     while separator != "end":
         if separator == "and":
             groups.append([])
-        groups[-1].append(_parse_condition(tokens))
+        if (
+            separator == "and"
+            and tokens[0][:2] == ("name", SELECT)
+            and tokens[1][0] in ("and", "end")
+        ):
+            tokens.pop(0)
+            select = True
+        else:
+            groups[-1].append(_parse_condition(tokens))
         separator, value, value_pos = tokens.pop(0)
         if separator not in ("and", "or", "end"):
             raise ValueError(
@@ -142,7 +159,8 @@ def _parse_bracket(query, start):
                 f"found {value!r}."
             )
     # A group that contains the wildcard is always fulfilled.
-    return QueryAtom(tuple(tuple(g) for g in groups if None not in g)), pos
+    groups = tuple(tuple(g) for g in groups if g and None not in g)
+    return QueryAtom(groups, select), pos
 
 
 def _tokenize(query):

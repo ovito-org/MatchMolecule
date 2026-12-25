@@ -36,7 +36,7 @@ class MatchMolecule(ModifierInterface):
 
     @classmethod
     def getMatches(cls, data, query, data_cache, frame):
-        """Return the matched particle indices, bond indices, and number of matches."""
+        """Return the selected particle and bond indices and the number of matches."""
         cache_key = f"matches_{frame}"
         cached = data_cache.attributes.get(cache_key)
         if cached is None or cached[0] != query:

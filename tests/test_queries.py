@@ -110,6 +110,13 @@ def test_parallel_bonds():
         ("[bonds=-1]", "unexpected character '-' at position 8"),
         ("[N O]", "expected ',', ';', or ']' at position 4"),
         ("[[N]]", "unexpected character"),
+        ("[select,C]", "'select' at position 2 cannot be combined"),
+        ("[C,select]", "'select' at position 4 cannot be combined"),
+        ("[!select]", "'select' at position 3 cannot be combined"),
+        ("[select=1]", "'select' at position 2 cannot be combined"),
+        ("[select C]", "'select' at position 2 cannot be combined"),
+        ("[C;select", "is never closed"),
+        ("[select;]", "expected an atom name or property at position 9"),
         ("N]", "unexpected character"),
     ],
 )
@@ -206,3 +213,41 @@ def test_unnamed_types_by_id():
     for i in range(len(types.types)):
         types.make_mutable(types.types[i]).name = ""
     assert match(data, "[type=2][type=1]")[0] == [0, 1, 2]
+
+
+@pytest.mark.parametrize(
+    "query, expected",
+    [
+        ("H[O;select]H", ([1, 3], [])),
+        ("[H;select][O;bonds=2;select]H", ([0, 1, 2], [0, 1])),
+        ("[H;select]O[H;select]", ([0, 2, 4, 5, 6], [])),
+        ("H[select;N]C", ([8], [])),
+        ("H[N;select][C;select]", ([8, 9], [6])),
+        ("H[select]C", ([8], [])),
+        ("[ H , C ; select ]N", ([7, 9], [])),
+        ("C[O;select]", ([], [])),
+        # Only one of two otherwise equivalent atoms is marked.
+        ("O(H)[H;select]", ([0, 2, 4, 5, 6], [])),
+    ],
+)
+def test_select(query, expected):
+    assert match(make_data(*MIXED), query) == expected
+
+
+def test_select_keeps_match_count():
+    data = make_data(*MIXED)
+    for query in ("HOH", "H[O;select]H"):
+        result = compute(data, query)
+        assert result.attributes["MatchMolecule.Match.Count"] == 4
+
+
+def test_select_ring_bonds():
+    data = make_data(["C", "N", "O"], TRIANGLE)
+    # The bond between C and O is only selected if it is part of the query.
+    assert match(data, "[C;select]N[O;select]") == ([0, 2], [])
+    assert match(data, "[C;select]1N[O;select]1") == ([0, 2], [2])
+
+
+def test_type_named_select():
+    data = make_data(["select", "C"], [(0, 1)])
+    assert match(data, "['select']") == ([0], [])

@@ -52,8 +52,15 @@ Square brackets describe a single atom using one or more conditions:
 - `type` and `bonds` can be compared using `=`, `!=`, `<`, `<=`, `>`, and `>=`.
 - `bonds` counts all bonds of the atom in the structure, not only those in the query. For example, `HOH` also matches part of
   an H<sub>3</sub>O<sup>+</sup> ion, while `H[O;bonds=2]H` only matches water.
-- Atom types named `type` or `bonds` need to be enclosed in quotes.
+- Atom types named `type`, `bonds`, or `select` need to be enclosed in quotes.
 - Ring tags (see below) are placed after the bracket: `[N;bonds=3]1CCCC1`.
+
+### Choosing which atoms to select
+By default, all atoms and bonds of a match are selected. Add `select` to the brackets of one or more atoms to select only those.
+The rest of the query still has to match. For example, `O[C;select]O` selects only the C atom of each O-C-O group.
+
+- Bonds of the query are selected if both of their atoms are marked: `O[C;select][O;select]` selects one C-O bond.
+- `select` is separated from other conditions by `;`, for example `[N,O;bonds=2;select]`. `[select]` marks an atom of any type.
 
 ### Creating additional bonds
 This syntax can be limiting, so you might need to manually add bonds to your string. To select this group of atoms:
